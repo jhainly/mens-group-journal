@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { blankAnswers } from "@/lib/shape";
+import { blankAnswers, newAssessmentVersion, type Answers } from "@/lib/shape";
 import { openShapeStore, type ShapeStore, type Summary, type Attempt } from "@/lib/services/shapeStore";
 import { Profile } from "./Profile";
 import { Survey } from "./Survey";
@@ -56,12 +56,24 @@ export function MyShape() {
     window.scrollTo(0, 0);
   }
 
+  async function createVersion(answers: Answers) {
+    if (!store) throw new Error("Assessment unavailable.");
+    const version = newAssessmentVersion(answers);
+    const saved = await store.save(version, undefined);
+    close(saved, version);
+    return version;
+  }
+
   const drafts = history.filter(item => item.status === "draft");
   const completed = history.filter(item => item.status === "completed");
   const attempt = selected?.attempt;
   return <div className={styles.root}>
     {loading ? <p role="status">Opening My SHAPE…</p>
-      : attempt?.results && store ? <Profile key={attempt.assessmentId} store={store} attempt={attempt} back={() => close()} />
+      : attempt?.results && store ? <Profile store={store} attempt={attempt} back={() => close()}
+          createVersion={createVersion}
+          onSaved={(id, insights) => setSelected(previous => previous?.attempt.assessmentId === id
+            ? { ...previous, attempt: { ...previous.attempt, insights, insightsUnavailable: false } }
+            : previous)} />
       : attempt && store ? <Survey store={store} initial={attempt} revision={selected.revision} close={close} />
       : <>
         <section className={styles.hero}>

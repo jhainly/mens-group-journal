@@ -1,39 +1,57 @@
 import { useState } from "react";
 import { insightPreview, type Insight } from "@/lib/shapeInsights";
-import type { Results } from "@/lib/shape";
+import type { Answers, Results } from "@/lib/shape";
 import type { Attempt, ShapeStore } from "@/lib/services/shapeStore";
 import styles from "./Shape.module.css";
 
-type Props = { attempt: Attempt; results: Results; store: ShapeStore };
+export type InsightActions = {
+  createVersion: (answers: Answers) => Promise<Attempt>;
+  onSaved: (assessmentId: string, insights: Insight) => void;
+};
+type Props = InsightActions & {
+  attempt: Attempt;
+  results: Results;
+  store: ShapeStore;
+  setBusy: (busy: boolean) => void;
+};
 type Phase = "idle" | "preview" | "generating" | "failed" | "saving" | "unsaved" | "saved";
 
-export function PersonalInsights({ attempt, results, store }: Props) {
+export function PersonalInsights({ attempt, results, store, createVersion, onSaved, setBusy }: Props) {
   const [phase, setPhase] = useState<Phase>(attempt.insights ? "saved" : "idle");
-  const [insights, setInsights] = useState<Insight | undefined>(attempt.insights);
-  if (attempt.insightsUnavailable) {
-    return <p role="alert">Your saved AI summary couldn’t be opened. Your assessment results are still available.</p>;
-  }
-  if (!insights && process.env.NEXT_PUBLIC_SHAPE_INSIGHTS_ENABLED !== "true") return null;
+  const [pending, setPending] = useState<Insight>();
+  const insights = pending ?? attempt.insights;
+  const enabled = process.env.NEXT_PUBLIC_SHAPE_INSIGHTS_ENABLED === "true";
+  const refresh = Boolean(attempt.insights || attempt.insightsUnavailable);
+  if (!refresh && !enabled && !pending) return null;
   const input = insightPreview(attempt.answers, results);
 
-  async function save(value: Insight) {
+  async function save(id: string, value: Insight) {
+    setBusy(true);
+    setPending(value);
     setPhase("saving");
     try {
-      setInsights(await store.saveInsights(attempt.assessmentId, value));
+      onSaved(id, await store.saveInsights(id, value));
+      setPending(undefined);
       setPhase("saved");
     } catch {
       setPhase("unsaved");
+    } finally {
+      setBusy(false);
     }
   }
 
   async function generate() {
+    if (!enabled || phase === "generating") return;
+    setBusy(true);
     setPhase("generating");
     try {
-      const value = await store.generateInsights(attempt.assessmentId, input);
-      setInsights(value);
-      await save(value);
+      // Keep the old summary intact. If generation fails, retry on the new unsummarized version.
+      const target = refresh ? await createVersion(attempt.answers) : attempt;
+      const value = await store.generateInsights(target.assessmentId, input);
+      await save(target.assessmentId, value);
     } catch {
       setPhase("failed");
+      setBusy(false);
     }
   }
 
@@ -43,7 +61,7 @@ export function PersonalInsights({ attempt, results, store }: Props) {
         <h2 id="insights-title">Personal insights</h2>
         <span className="eyebrow">{insights ? "AI summary" : "Optional AI summary"}</span>
       </div>
-      {insights ? <>
+      {insights && (phase === "saved" || phase === "saving" || phase === "unsaved") ? <>
         <p>{insights.summary}</p>
         <div>
           <h3>Ways to serve</h3>
@@ -56,16 +74,24 @@ export function PersonalInsights({ attempt, results, store }: Props) {
         <small>AI can make mistakes. Treat these as ideas to explore with someone who knows you.</small>
         {phase === "saving" && <p role="status">Encrypting and saving your summary…</p>}
         {phase === "saved" && <small role="status">Saved privately with this assessment.</small>}
+        {phase === "saved" && enabled && <div>
+          <button className="button secondary" onClick={() => setPhase("preview")}>Request new AI summary</button>
+        </div>}
         {phase === "unsaved" && <div className="stack">
           <p role="alert">Your summary is only on this screen. Retry saving before you leave. This won’t ask the AI again.</p>
-          <button className="button secondary" onClick={() => save(insights)}>Retry save</button>
+          <button className="button secondary" onClick={() => save(attempt.assessmentId, insights)}>Retry save</button>
         </div>}
       </> : phase === "idle" ? <>
-        <p>Explore connections between your strengths, interests and working style. Get three ideas for serving and two questions to reflect on.</p>
-        <div><button className="button secondary" onClick={() => setPhase("preview")}>Review what’s shared</button></div>
+        {attempt.insightsUnavailable
+          ? <p role="alert">Your saved AI summary couldn’t be opened. Your assessment results are still available.</p>
+          : <p>Explore connections between your strengths, interests and working style. Get three ideas for serving and two questions to reflect on.</p>}
+        {enabled && <div><button className="button secondary" onClick={() => setPhase("preview")}>
+          {refresh ? "Request new AI summary" : "Review what’s shared"}
+        </button></div>}
       </> : phase === "generating" ? (
         <p role="status">Creating your summary. Stay on this page while it’s generated and saved.</p>
       ) : <>
+        {refresh && <p>Generating a new summary saves a separate version with these answers. Your earlier version stays in assessment history.</p>}
         <p>Choose “Generate my summary” to send the following results to Amazon Bedrock in the US for processing by GPT-OSS-20B. Your browser will encrypt and save the summary with this assessment.</p>
         <dl>
           <dt>All {input.gifts.length} spiritual gift scores (out of 21)</dt>
@@ -85,7 +111,7 @@ export function PersonalInsights({ attempt, results, store }: Props) {
         {phase === "failed" && <p role="alert">We couldn’t create your summary. Reopen the profile to check for a saved copy, or try again in a minute. Your assessment is unchanged.</p>}
         <div className={styles.actions}>
           <button className="button" onClick={generate}>Generate my summary</button>
-          <button className="button secondary" onClick={() => setPhase("idle")}>Cancel</button>
+          <button className="button secondary" onClick={() => setPhase(attempt.insights ? "saved" : "idle")}>Cancel</button>
         </div>
       </>}
     </section>

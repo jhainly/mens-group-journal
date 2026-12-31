@@ -21,6 +21,12 @@ The existing journal key flow unlocks the browser encryption helpers. The payloa
 
 The UI batches edits for 450 ms and serializes writes. Updates use an AppSync condition requiring a matching revision and draft status. An uncertain save is checked by revision. Two devices editing a draft must resolve a stale copy by reloading. Only confirmed saves can be resumed on another device.
 
+## Editing a completed profile
+
+Edit answers opens all sections with the existing selections. Changes stay on the device until Save changes creates a completed version with recalculated scores and a fresh ID. Cancel discards local edits. The original version and any saved summary stay in history. No AI call occurs on save.
+
+Request new AI summary opens the sharing preview for an existing summary. Confirmation creates another version using the same answers, then requests its summary. A failed generation can be retried on the new version. Each version still allows one encrypted summary.
+
 ## Optional personal insights
 
 A member can review the data before requesting a summary of a completed assessment. The selected results go to a signed-in AppSync mutation in plaintext over TLS. The function uses the member’s Cognito identity and assessment ID to conditionally reserve a completed record. The preview and Bedrock prompt include all 17 spiritual gift scores, including ties and zeros, plus fixed Heart choices, abilities and personality labels. When all gifts score zero, the reflection focuses on interests, abilities and working style. The full scored profile remains unchanged. Individual responses, identifiers, custom text, experiences and journals are excluded. Selected causes may still be sensitive. No background generation runs when a profile opens.

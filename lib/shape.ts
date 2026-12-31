@@ -87,6 +87,18 @@ export function score(input: Answers) {
 
 export type Results = ReturnType<typeof score>;
 
+// Copy only answers. A completed version has its own identity, scores and optional AI summary.
+export function newAssessmentVersion(input: Answers) {
+  const answers = answersSchema.parse(input);
+  return {
+    assessmentId: crypto.randomUUID(),
+    answers,
+    page: pages.length,
+    results: score(answers),
+    completedAt: new Date().toISOString()
+  };
+}
+
 export function highlightedGifts(results: Results) {
   // Include every tie at sixth place. A zero alone is not evidence of a strength.
   return results.ranked.filter(gift => gift.points > 0 && gift.points >= results.ranked[5].points);

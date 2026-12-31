@@ -1,12 +1,25 @@
+import { useState } from "react";
+import { EditAnswers } from "./EditAnswers";
 import { experiences, gifts } from "@/data/shape";
 import { highlightedGifts } from "@/lib/shape";
-import { PersonalInsights } from "./PersonalInsights";
+import { PersonalInsights, type InsightActions } from "./PersonalInsights";
 import type { Attempt, ShapeStore } from "@/lib/services/shapeStore";
 import styles from "./Shape.module.css";
 
-export function Profile({ attempt, store, back }: { attempt: Attempt; store: ShapeStore; back: () => void }) {
+type Props = InsightActions & { attempt: Attempt; store: ShapeStore; back: () => void };
+
+export function Profile({ attempt, store, back, createVersion, onSaved }: Props) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
   const { answers, results, completedAt } = attempt;
   if (!results || !completedAt) return null;
+  if (editing) return <EditAnswers initial={answers} cancel={() => {
+    setEditing(false);
+    window.scrollTo(0, 0);
+  }} save={async updated => {
+    await createVersion(updated);
+    setEditing(false);
+  }} />;
   const top = highlightedGifts(results);
   const notes = experiences.flatMap(([name], index) => {
     const text = answers.experiences[index].trim();
@@ -25,11 +38,15 @@ export function Profile({ attempt, store, back }: { attempt: Attempt; store: Sha
 
   return <>
     <div className="row">
-      <span className="eyebrow">Completed {new Date(completedAt).toLocaleDateString()}</span>
-      <button className="button secondary" onClick={back}>Back to My SHAPE</button>
+      <span className="eyebrow">Completed {new Date(completedAt).toLocaleString()}</span>
+      <div className={styles.actions}>
+        <button className="button secondary" disabled={busy} onClick={() => setEditing(true)}>Edit answers</button>
+        <button className="button secondary" disabled={busy} onClick={back}>Back to My SHAPE</button>
+      </div>
     </div>
     <h1>My SHAPE profile</h1>
-    <PersonalInsights attempt={attempt} results={results} store={store} />
+    <PersonalInsights attempt={attempt} results={results} store={store}
+      createVersion={createVersion} onSaved={onSaved} setBusy={setBusy} />
     <section className="panel stack">
       <h2>Spiritual gifts</h2>
       <p>Each gift draws on seven answers worth up to three points each. Use these results to explore ways to serve and ask people who know you what they see in you.</p>
@@ -70,6 +87,6 @@ export function Profile({ attempt, store, back }: { attempt: Attempt; store: Sha
       <h2>Experiences</h2>
       {notes.length ? <details><summary>Show private reflections</summary>{notes}</details> : <p>No reflections added.</p>}
     </section>
-    <button className="button secondary" onClick={back}>Back to My SHAPE</button>
+    <button className="button secondary" disabled={busy} onClick={back}>Back to My SHAPE</button>
   </>;
 }
