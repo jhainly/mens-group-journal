@@ -23,7 +23,9 @@ The UI batches edits for 450 ms and serializes writes. Updates use an AppSync co
 
 ## Optional personal insights
 
-A member can review the data before requesting a summary of a completed assessment. The selected results go to a signed-in AppSync mutation in plaintext over TLS. The function uses the member’s Cognito identity and assessment ID to conditionally reserve a completed record. Only the validated, fixed-choice results are included in the Bedrock prompt. Individual responses, identifiers, custom text, experiences and journals are excluded. Selected causes may still be sensitive. No background generation runs when a profile opens.
+A member can review the data before requesting a summary of a completed assessment. The selected results go to a signed-in AppSync mutation in plaintext over TLS. The function uses the member’s Cognito identity and assessment ID to conditionally reserve a completed record. The preview and Bedrock prompt include only the highest positive gift score and every gift tied at that score, plus fixed Heart choices, abilities and personality labels. If every gift scores zero, the gift list is empty. The full scored profile remains unchanged. Individual responses, identifiers, custom text, experiences and journals are excluded. Selected causes may still be sensitive. No background generation runs when a profile opens.
+
+If the model returns a JSON object with a syntax error and at least five seconds remain, the function can make one more paid request within the same 20-second window. Permission failures, schema rejections and truncated responses stop immediately.
 
 The browser encrypts the validated response with the existing journal helper. A conditional save writes only the new summary field and leaves the assessment payload intact. A failed save can be retried while the screen is open without regenerating. A failure to read the summary does not prevent viewing the original results.
 

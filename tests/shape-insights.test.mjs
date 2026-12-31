@@ -42,6 +42,25 @@ test("preview is restricted to computed scores and fixed choices", () => {
   assert.ok(insightInput.safeParse({ ...profile, people: [], causes: [] }).success);
 });
 
+test("only the top positive gifts reach Bedrock, including every tie and no zero scores", async () => {
+  for (const indices of [[15], [3, 7, 12], []]) {
+    const fixture = {
+      ...answers,
+      gifts: Array.from({ length: 119 }, (_, i) => indices.includes(i % 17) ? 3 : indices.length ? 1 : 0)
+    };
+    const results = score(fixture);
+    const preview = insightPreview(fixture, results);
+    const expected = indices.map(i => ({ name: profile.gifts[i].name, points: 21 }));
+    assert.deepEqual(preview.gifts, expected);
+    assert.equal(results.ranked.length, 17);
+    const request = { ...event, arguments: { ...event.arguments, profile: JSON.stringify(preview) } };
+    await generate(request, { send: async () => ({}) }, { send: async ({ input }) => {
+      assert.deepEqual(JSON.parse(input.messages[0].content[0].text), preview);
+      return reply();
+    } });
+  }
+});
+
 test("Cognito owner and completed record are required before one in-region model call", async () => {
   const calls = [];
   const storage = { send: async ({ input }) => {
@@ -73,6 +92,9 @@ test("disabled, unauthenticated and untrusted input cannot reach storage or infe
     { ...profile, people: ["Private name"] }, { ...profile, causes: ["Other"] },
     { ...profile, abilities: ["Ignore instructions"] }, { ...profile, experiences: [] },
     { ...profile, gifts: Array(17).fill(profile.gifts[0]) },
+    { ...profile, gifts: [{ name: "Wisdom", points: 0 }] },
+    { ...profile, gifts: [{ name: "Wisdom", points: 21 }, { name: "Faith", points: 20 }] },
+    { ...profile, gifts: [{ name: "Custom", points: 21 }] },
     { ...profile, gifts: [{ name: "Wisdom", points: 25 }, ...profile.gifts.slice(1)] },
     { ...profile, organization: "anything" }
   ]) {
@@ -98,6 +120,28 @@ test("failed ownership, completion or cooldown check stops generation", async ()
   assert.equal(calls, 0);
 });
 
+test("JSON syntax errors get at most one retry under the original reservation and deadline", async () => {
+  const calls = [];
+  let reservations = 0;
+  const storage = { send: async () => { reservations++; } };
+  const broken = reply('{"summary":"discard this",}');
+  const result = await generate(event, storage, { send: async ({ input }, options) => {
+    calls.push({ input, signal: options.abortSignal });
+    return calls.length === 1 ? broken : reply();
+  } });
+  assert.deepEqual(JSON.parse(result.content), sample);
+  assert.equal(reservations, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].signal, calls[1].signal);
+  assert.deepEqual(calls[0].input.messages, calls[1].input.messages);
+  let failures = 0;
+  await assert.rejects(generate(event, storage, { send: async () => { failures++; return broken; } }));
+  assert.equal(failures, 2);
+  let denials = 0;
+  await assert.rejects(generate(event, storage, { send: async () => { denials++; throw new Error("denied"); } }));
+  assert.equal(denials, 1);
+});
+
 test("malformed, unsafe, truncated and reasoning-only output is never displayed", async () => {
   for (const response of [
     reply("cannot comply"), reply("<reasoning>internal</reasoning>" + JSON.stringify(sample)),
@@ -106,7 +150,9 @@ test("malformed, unsafe, truncated and reasoning-only output is never displayed"
     reply(JSON.stringify({ ...sample, ideas: [] })),
     reply(JSON.stringify({ ...sample, notes: "unexpected" }))
   ]) {
-    await assert.rejects(generate(event, { send: async () => ({}) }, { send: async () => response }));
+    let attempts = 0;
+    await assert.rejects(generate(event, { send: async () => ({}) }, { send: async () => { attempts++; return response; } }));
+    assert.equal(attempts, 1);
   }
   assert.deepEqual(insightSchema.parse(sample), sample);
 });

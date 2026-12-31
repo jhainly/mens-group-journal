@@ -13,8 +13,10 @@ const skills = Object.values(abilities).flat();
 export const insightInput = z.object({
   gifts: z.array(z.object({
     name: z.string().refine(name => gifts.some(([gift]) => gift === name)),
-    points: z.number().int().min(0).max(21)
-  }).strict()).length(gifts.length).refine(rows => new Set(rows.map(row => row.name)).size === gifts.length),
+    points: z.number().int().min(1).max(21)
+  }).strict()).max(gifts.length)
+    .refine(rows => new Set(rows.map(row => row.name)).size === rows.length)
+    .refine(rows => rows.every(row => row.points === rows[0].points)),
   people: selections(people, 6),
   causes: selections(causes, 6),
   abilities: selections(skills, skills.length).refine(items => items.length > 0),
@@ -26,7 +28,7 @@ export type InsightInput = z.infer<typeof insightInput>;
 
 export function insightPreview(answers: Answers, results: Results): InsightInput {
   return insightInput.parse({
-    gifts: results.ranked.map(({ name, points }) => ({ name, points })),
+    gifts: results.ranked.filter(row => row.points > 0 && row.points === results.ranked[0].points),
     people: people.filter(item => answers.people.includes(item)),
     causes: causes.filter(item => answers.causes.includes(item)),
     abilities: skills.filter(item => answers.abilities.includes(item)),

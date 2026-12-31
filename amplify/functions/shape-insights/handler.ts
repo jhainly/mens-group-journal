@@ -8,12 +8,13 @@ const model = new BedrockRuntimeClient({ maxAttempts: 1 });
 const db = new DynamoDBClient({ maxAttempts: 1 });
 
 const prompt = `You are writing a short reflection for an adult in a Christian men's group.
-Use only the supplied SHAPE results. Gift scores are out of 21. Respect ties. Do not describe a zero score as a strength.
+Use only the supplied SHAPE results. The gifts list includes only the highest positive scores out of 21.
+Name only gifts on this list. Treat all listed gifts as equal. If the list is empty, skip spiritual gifts entirely.
 Connect a few strengths to stated interests, abilities and working style. Skip missing information.
-Use warm, direct second-person language. Offer possibilities, not conclusions about identity or God's will.
+Use warm, direct second-person language. Use tentative language. Never claim to know the person's identity, calling or God's will.
 Do not infer life history, health conditions, personal experiences or beliefs. Never invent local openings,
-organizations, names, resources or scripture. Avoid preaching, rankings of worth, links and markdown.
-Return only a JSON object with exactly these fields:
+organizations, names, resources or scripture. Avoid preaching, rankings of worth, links and markdown. Never suggest sharing personal details or images publicly.
+Return one valid JSON object. Use double quotes and escape embedded quotes. Include exactly these fields:
 "summary" is one specific paragraph of 60 to 100 words.
 "ideas" is an array of exactly three short strings, each suggesting a different realistic way to serve with a concrete first step.
 "questions" is an array of exactly two short open-ended questions for private reflection.`;
@@ -50,16 +51,29 @@ export async function generate(event: Request, storage: Pick<DynamoDBClient, "se
     }
   }), { abortSignal: AbortSignal.timeout(3000) });
 
-  const response = await bedrock.send(new ConverseCommand({
-    modelId,
-    system: [{ text: prompt }],
-    messages: [{ role: "user", content: [{ text: JSON.stringify(profile) }] }],
-    inferenceConfig: { maxTokens: 1600, temperature: 0.4 }
-  }), { abortSignal: AbortSignal.timeout(20000) });
-  if (response.stopReason !== "end_turn") throw new Error(unavailable);
-  const output = response.output?.message?.content?.map(block => block.text ?? "").join("").trim() ?? "";
-  const json = output.replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, "$1");
-  return { content: JSON.stringify(insightSchema.parse(JSON.parse(json))) };
+  // Both attempts share one reservation and one time budget. Never send the bad output back.
+  const deadline = Date.now() + 20000;
+  const abortSignal = AbortSignal.timeout(20000);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await bedrock.send(new ConverseCommand({
+      modelId,
+      system: [{ text: prompt }],
+      messages: [{ role: "user", content: [{ text: JSON.stringify(profile) }] }],
+      inferenceConfig: { maxTokens: 1600, temperature: attempt === 0 ? 0.4 : 0.1 }
+    }), { abortSignal });
+    if (response.stopReason !== "end_turn") throw new Error(unavailable);
+    const output = response.output?.message?.content?.map(block => block.text ?? "").join("").trim() ?? "";
+    const json = output.replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, "$1");
+    let value: unknown;
+    try {
+      value = JSON.parse(json);
+    } catch {
+      if (attempt === 0 && json.startsWith("{") && deadline - Date.now() >= 5000) continue;
+      throw new Error(unavailable);
+    }
+    return { content: JSON.stringify(insightSchema.parse(value)) };
+  }
+  throw new Error(unavailable);
 }
 
 export async function handler(event: Request) {
