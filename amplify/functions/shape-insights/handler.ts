@@ -8,8 +8,9 @@ const model = new BedrockRuntimeClient({ maxAttempts: 1 });
 const db = new DynamoDBClient({ maxAttempts: 1 });
 
 const prompt = `You are writing a short reflection for an adult in a Christian men's group.
-Use only the supplied SHAPE results. The gifts list includes only the highest positive scores out of 21.
-Name only gifts on this list. Treat all listed gifts as equal. If the list is empty, skip spiritual gifts entirely.
+Use only the supplied SHAPE results. Consider the full profile of 17 spiritual gifts, each scored from 0 to 21.
+Use the whole score pattern for context. Mention only the leading gifts by name and respect ties. Never label low or zero scores as strengths or flaws.
+If all scores are zero, skip spiritual gifts and use interests, abilities and working style instead.
 Connect a few strengths to stated interests, abilities and working style. Skip missing information.
 Use warm, direct second-person language. Use tentative language. Never claim to know the person's identity, calling or God's will.
 Do not infer life history, health conditions, personal experiences or beliefs. Never invent local openings,
@@ -36,6 +37,10 @@ export async function generate(event: Request, storage: Pick<DynamoDBClient, "se
   }
 
   const profile = insightInput.parse(JSON.parse(args.profile));
+  const highest = Math.max(...profile.gifts.map(gift => gift.points));
+  const guidance = highest === 0
+    ? "All scores are zero. Omit spiritual gifts entirely."
+    : "Leading gifts by score: " + profile.gifts.filter(gift => gift.points === highest).map(gift => gift.name).join(", ") + ".";
   const now = Date.now();
   // One conditional write verifies ownership/completion without reading the journal or answers.
   // Reserve a minute for inference and browser encryption, even if the caller disconnects.
@@ -57,7 +62,7 @@ export async function generate(event: Request, storage: Pick<DynamoDBClient, "se
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await bedrock.send(new ConverseCommand({
       modelId,
-      system: [{ text: prompt }],
+      system: [{ text: prompt + "\n" + guidance }],
       messages: [{ role: "user", content: [{ text: JSON.stringify(profile) }] }],
       inferenceConfig: { maxTokens: 1600, temperature: attempt === 0 ? 0.4 : 0.1 }
     }), { abortSignal });

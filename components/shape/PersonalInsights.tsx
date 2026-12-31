@@ -68,10 +68,14 @@ export function PersonalInsights({ attempt, results, store }: Props) {
       ) : <>
         <p>Choose “Generate my summary” to send the following results to Amazon Bedrock in the US for processing by GPT-OSS-20B. Your browser will encrypt and save the summary with this assessment.</p>
         <dl>
-          <dt>Highest-scoring spiritual gifts (out of 21)</dt>
-          <dd>{input.gifts.length
-            ? input.gifts.map(gift => gift.name + " " + gift.points).join(", ")
-            : "No positive scores. No spiritual gifts will be shared."}</dd>
+          <dt>All {input.gifts.length} spiritual gift scores (out of 21)</dt>
+          <dd>
+            <ul className={styles.sharedGifts}>
+              {input.gifts.map(({ name, points }) => (
+                <li key={name}><span>{name}</span> <strong>{points}</strong></li>
+              ))}
+            </ul>
+          </dd>
           <dt>People</dt><dd>{input.people.join(", ") || "None"}</dd>
           <dt>Causes</dt><dd>{input.causes.join(", ") || "None"}</dd>
           <dt>Abilities</dt><dd>{input.abilities.join(", ")}</dd>

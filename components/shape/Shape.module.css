@@ -117,3 +117,17 @@
 .insights :is(li, dt) { margin-top: 6px; }
 .insights dt { color: var(--accent-strong); font-weight: bold; }
 .insights dd { line-height: 1.55; }
+.insights .sharedGifts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  column-gap: 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+.sharedGifts li {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
