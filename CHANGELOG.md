@@ -9,6 +9,12 @@ date first.
 
 Entry types: `Added`, `Changed`, `Fixed`, `Removed`, `Content` (weekly program material), `Docs`.
 
+## Unreleased
+
+### Added
+
+- Optional AI-generated personal insights for completed SHAPE profiles, with a sharing preview, service ideas, reflection questions and encrypted storage.
+
 ## 2026-12-30
 
 ### Added

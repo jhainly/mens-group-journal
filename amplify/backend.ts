@@ -1,3 +1,5 @@
+import { shapeInsights } from "./functions/shape-insights/resource.ts";
+import { modelId } from "./functions/shape-insights/model.ts";
 import { defineBackend } from "@aws-amplify/backend";
 import { CfnUserPoolUserToGroupAttachment } from "aws-cdk-lib/aws-cognito";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
@@ -24,8 +26,20 @@ const backend = defineBackend({
   provisionPlanningCenterAccount,
   resolvePlanningCenterAccount,
   syncDisplayName,
+  shapeInsights,
   syncUserScore
 });
+
+const assessmentTable = backend.data.resources.tables.ShapeAssessment;
+backend.shapeInsights.addEnvironment("SHAPE_TABLE", assessmentTable.tableName);
+backend.shapeInsights.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ["dynamodb:UpdateItem"],
+  resources: [assessmentTable.tableArn]
+}));
+backend.shapeInsights.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ["bedrock:InvokeModel"],
+  resources: [`arn:aws:bedrock:us-east-1::foundation-model/${modelId}`]
+}));
 
 // One-time bootstrap: LIFEPOINT_BOOTSTRAP_ADMIN_EMAIL=<email> adds that (already signed-up) user to ADMINS during
 // deploy. Useful for a fresh sandbox where no admin exists yet. Unset it again once the user is in the group.

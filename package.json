@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:shape": "node --experimental-strip-types --test tests/shape.test.mjs",
+    "test:shape": "node --experimental-strip-types --test tests/shape.test.mjs tests/shape-insights.test.mjs",
     "test:auth": "node --experimental-strip-types --test tests/planning-center-auth-challenge.test.mjs tests/planning-center-account-provisioning.test.mjs tests/planning-center-link-status.test.mjs",
     "adapt-week": "node scripts/adapt-deep-roots-week.mjs",
     "sandbox": "ampx sandbox --profile lifepoint",
@@ -19,6 +19,7 @@
   "dependencies": {
     "@aws-amplify/adapter-nextjs": "^1.7.3",
     "@aws-amplify/ui-react": "^6.5.5",
+    "@aws-sdk/client-bedrock-runtime": "3.1056.0",
     "@aws-sdk/client-cognito-identity-provider": "^3.1056.0",
     "@aws-sdk/client-dynamodb": "^3.1056.0",
     "aws-amplify": "^6.6.6",

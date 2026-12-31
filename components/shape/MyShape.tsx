@@ -61,7 +61,7 @@ export function MyShape() {
   const attempt = selected?.attempt;
   return <div className={styles.root}>
     {loading ? <p role="status">Opening My SHAPE…</p>
-      : attempt?.results ? <Profile attempt={attempt} back={() => close()} />
+      : attempt?.results && store ? <Profile key={attempt.assessmentId} store={store} attempt={attempt} back={() => close()} />
       : attempt && store ? <Survey store={store} initial={attempt} revision={selected.revision} close={close} />
       : <>
         <section className={styles.hero}>

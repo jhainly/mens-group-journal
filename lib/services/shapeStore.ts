@@ -8,6 +8,7 @@ import { configureAmplify } from "@/lib/amplifyClient";
 import { decryptJournalAnswer, encryptJournalAnswer } from "@/lib/encryption";
 import { initializeJournalEncryptionSecretFromSub, getJournalEncryptionSecret } from "@/lib/journalKey";
 import { getJournalKeyEnvelope } from "@/lib/services/dataClient";
+import { insightInput, insightSchema, type Insight, type InsightInput } from "@/lib/shapeInsights";
 import { answersSchema, pages, score, version, type Answers, type Results } from "@/lib/shape";
 
 export type Summary = {
@@ -23,6 +24,8 @@ export type Attempt = {
   answers: Answers;
   page: number;
   results?: Results;
+  insights?: Insight;
+  insightsUnavailable?: boolean;
   completedAt?: string;
 };
 
@@ -69,7 +72,45 @@ export async function openShapeStore() {
       history.push(...response.data);
       nextToken = response.nextToken;
     } while (nextToken);
-    return history.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return history.sort((a, b) => (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt));
+  }
+
+  async function decryptInsights(assessmentId: string, ciphertext: string): Promise<Insight> {
+    const json = await decryptJournalAnswer(JSON.parse(ciphertext), secret!);
+    const value = JSON.parse(json);
+    if (value.assessmentId !== assessmentId || value.version !== 1) throw new Error("Invalid summary.");
+    return insightSchema.parse(value.insights);
+  }
+
+  async function generateInsights(assessmentId: string, input: InsightInput): Promise<Insight> {
+    await checkSession();
+    const response = await client.mutations.generateShapeInsights({
+      assessmentId, profile: JSON.stringify(insightInput.parse(input))
+    }, { authMode: "userPool" });
+    if (!response.data?.content || response.errors?.length) throw new Error("Summary unavailable.");
+    return insightSchema.parse(JSON.parse(response.data.content));
+  }
+
+  async function saveInsights(assessmentId: string, insights: Insight): Promise<Insight> {
+    await checkSession();
+    const payload = { version: 1, assessmentId, insights: insightSchema.parse(insights) };
+    const encryptedInsights = JSON.stringify(await encryptJournalAnswer(JSON.stringify(payload), secret!));
+    try {
+      const saved = await client.graphql<GraphQLQuery<{ updateShapeAssessment: Summary }>>({
+        query: update,
+        variables: {
+          input: { userId, assessmentId, encryptedInsights },
+          condition: { status: { eq: "completed" }, encryptedInsights: { attributeExists: false } }
+        },
+        authMode: "userPool"
+      });
+      if (saved.data?.updateShapeAssessment && !saved.errors?.length) return insights;
+    } catch {
+      // The first save may have succeeded even if the caller lost its response.
+    }
+    const result = await model.get({ userId, assessmentId }, { selectionSet: ["encryptedInsights"] });
+    if (!result.data?.encryptedInsights || result.errors?.length) throw new Error("Summary was not saved.");
+    return decryptInsights(assessmentId, result.data.encryptedInsights);
   }
 
   async function read(assessmentId: string) {
@@ -89,6 +130,14 @@ export async function openShapeStore() {
       if (JSON.stringify(results) !== JSON.stringify(payload.results)) throw new Error("Invalid assessment results.");
       attempt.completedAt = payload.completedAt;
       attempt.results = results;
+      if (data.encryptedInsights) {
+        try {
+          attempt.insights = await decryptInsights(assessmentId, data.encryptedInsights);
+        } catch {
+          // The scored assessment remains usable even if the optional summary cannot be read.
+          attempt.insightsUnavailable = true;
+        }
+      }
     }
     return { attempt, revision: data.revision };
   }
@@ -125,5 +174,5 @@ export async function openShapeStore() {
     throw new Error("Unable to confirm save.");
   }
 
-  return { list, read, save };
+  return { list, read, save, generateInsights, saveInsights };
 }

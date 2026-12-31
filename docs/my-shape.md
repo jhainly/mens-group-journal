@@ -21,6 +21,14 @@ The existing journal key flow unlocks the browser encryption helpers. The payloa
 
 The UI batches edits for 450 ms and serializes writes. Updates use an AppSync condition requiring a matching revision and draft status. An uncertain save is checked by revision. Two devices editing a draft must resolve a stale copy by reloading. Only confirmed saves can be resumed on another device.
 
+## Optional personal insights
+
+A member can review the data before requesting a summary of a completed assessment. The selected results go to a signed-in AppSync mutation in plaintext over TLS. The function uses the member’s Cognito identity and assessment ID to conditionally reserve a completed record. Only the validated, fixed-choice results are included in the Bedrock prompt. Individual responses, identifiers, custom text, experiences and journals are excluded. Selected causes may still be sensitive. No background generation runs when a profile opens.
+
+The browser encrypts the validated response with the existing journal helper. A conditional save writes only the new summary field and leaves the assessment payload intact. A failed save can be retried while the screen is open without regenerating. A failure to read the summary does not prevent viewing the original results.
+
+Follow [the pending release instructions](deploy-shape-insights.md) before enabling generation. The hosted result is a reflection aid, never a change to scoring.
+
 ## Verification and release
 
 1. Run `npm run test:shape`, `npm run test:auth`, `npm run typecheck`, `npm run lint` and `npm run build`.

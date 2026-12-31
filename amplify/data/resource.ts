@@ -1,3 +1,4 @@
+import { shapeInsights } from "../functions/shape-insights/resource.ts";
 import { a, defineData, type ClientSchema } from "@aws-amplify/backend";
 import { joinGroupByCode } from "../functions/join-group-by-code/resource.ts";
 import { linkPlanningCenterAccount } from "../functions/link-planning-center-account/resource.ts";
@@ -290,6 +291,20 @@ const schema = a.schema({
       allow.groups(["ADMINS"]).to(["read", "delete"])
     ]),
 
+  ShapeInsightResult: a.customType({
+    content: a.string().required()
+  }),
+
+  generateShapeInsights: a
+    .mutation()
+    .arguments({
+      assessmentId: a.id().required(),
+      profile: a.string().required()
+    })
+    .returns(a.ref("ShapeInsightResult"))
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(shapeInsights)),
+
   ShapeAssessment: a
     .model({
       userId: a.id().required(),
@@ -298,6 +313,7 @@ const schema = a.schema({
       revision: a.string().required(),
       status: a.string().required(),
       encryptedPayload: a.string().required(),
+      encryptedInsights: a.string(),
       completedAt: a.datetime()
     })
     .identifier(["userId", "assessmentId"])

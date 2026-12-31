@@ -110,3 +110,10 @@
   .checks { grid-template-columns: 1fr; }
   .scale span { font-size: .61rem; }
 }
+
+.insights { border-left: 4px solid var(--accent); }
+.insights :is(dl, dd, ul, ol) { margin: 0; }
+.insights :is(ul, ol) { padding-left: 1.35rem; }
+.insights :is(li, dt) { margin-top: 6px; }
+.insights dt { color: var(--accent-strong); font-weight: bold; }
+.insights dd { line-height: 1.55; }

@@ -1,9 +1,10 @@
 import { experiences, gifts } from "@/data/shape";
 import { highlightedGifts } from "@/lib/shape";
-import type { Attempt } from "@/lib/services/shapeStore";
+import { PersonalInsights } from "./PersonalInsights";
+import type { Attempt, ShapeStore } from "@/lib/services/shapeStore";
 import styles from "./Shape.module.css";
 
-export function Profile({ attempt, back }: { attempt: Attempt; back: () => void }) {
+export function Profile({ attempt, store, back }: { attempt: Attempt; store: ShapeStore; back: () => void }) {
   const { answers, results, completedAt } = attempt;
   if (!results || !completedAt) return null;
   const top = highlightedGifts(results);
@@ -28,6 +29,7 @@ export function Profile({ attempt, back }: { attempt: Attempt; back: () => void 
       <button className="button secondary" onClick={back}>Back to My SHAPE</button>
     </div>
     <h1>My SHAPE profile</h1>
+    <PersonalInsights attempt={attempt} results={results} store={store} />
     <section className="panel stack">
       <h2>Spiritual gifts</h2>
       <p>Each gift draws on seven answers worth up to three points each. Use these results to explore ways to serve and ask people who know you what they see in you.</p>

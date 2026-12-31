@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { blankAnswers, score } from "../lib/shape.ts";
+import { insightPreview, insightInput, insightSchema } from "../lib/shapeInsights.ts";
+import { generate, handler } from "../amplify/functions/shape-insights/handler.ts";
+
+process.env.SHAPE_TABLE = "test-only";
+process.env.SHAPE_INSIGHTS_ENABLED = "true";
+const answers = {
+  ...blankAnswers(),
+  people: ["Children", "Private name"],
+  causes: ["Education", "Private cause"],
+  abilities: ["Tutoring"],
+  gifts: Array(119).fill(2),
+  energy: Array(7).fill(1),
+  organization: Array(6).fill(4),
+  experiences: ["Private experience", "", "", ""]
+};
+const profile = insightPreview(answers, score(answers));
+const sample = {
+  summary: "You enjoy tutoring and may like helping children learn in a structured setting.",
+  ideas: ["Offer to read with a child.", "Plan a study session.", "Help train a tutor."],
+  questions: ["What do you love to teach?", "Who could you ask about tutoring?"]
+};
+const event = {
+  identity: { sub: "member-1", claims: { email: "personal@example.org" } },
+  arguments: { assessmentId: crypto.randomUUID(), profile: JSON.stringify(profile) }
+};
+const reply = (text = JSON.stringify(sample)) => ({
+  stopReason: "end_turn",
+  output: { message: { content: [{ reasoningContent: { reasoningText: { text: "not for display" } } }, { text }] } }
+});
+
+test("preview is restricted to computed scores and fixed choices", () => {
+  assert.deepEqual(profile.people, ["Children"]);
+  assert.deepEqual(profile.causes, ["Education"]);
+  assert.deepEqual(profile.abilities, ["Tutoring"]);
+  assert.equal(profile.gifts.length, 17);
+  assert.equal(profile.energy, "Task-oriented");
+  assert.equal(profile.organization, "Structured");
+  assert.doesNotMatch(JSON.stringify(profile), /Private|experience|email|assessmentId/);
+  assert.ok(insightInput.safeParse({ ...profile, people: [], causes: [] }).success);
+});
+
+test("Cognito owner and completed record are required before one in-region model call", async () => {
+  const calls = [];
+  const storage = { send: async ({ input }) => {
+    calls.push("reserve");
+    assert.deepEqual(input.Key, { userId: { S: "member-1" }, assessmentId: { S: event.arguments.assessmentId } });
+    assert.match(input.ConditionExpression, /#status = :done/);
+    assert.equal(input.ExpressionAttributeValues[":done"].S, "completed");
+    assert.match(input.ConditionExpression, /attribute_not_exists\(encryptedInsights\)/);
+    assert.match(input.ConditionExpression, /insightsRetryAfter <= :now/);
+    assert.equal(input.ReturnValues, undefined);
+    assert.doesNotMatch(JSON.stringify(input), /Tutoring|Education/);
+  }};
+  const model = { send: async ({ input }) => {
+    calls.push("generate");
+    assert.equal(input.modelId, "openai.gpt-oss-20b-1:0");
+    assert.equal(input.messages[0].content[0].text, JSON.stringify(profile));
+    assert.doesNotMatch(JSON.stringify(input), /Private|personal@example|member-1|assessmentId|encryptedPayload/);
+    return reply();
+  }};
+  const result = await generate(event, storage, model);
+  assert.deepEqual(JSON.parse(result.content), sample);
+  assert.deepEqual(calls, ["reserve", "generate"]);
+});
+
+test("disabled, unauthenticated and untrusted input cannot reach storage or inference", async () => {
+  let calls = 0;
+  const client = { send: async () => { calls++; } };
+  for (const bad of [
+    { ...profile, people: ["Private name"] }, { ...profile, causes: ["Other"] },
+    { ...profile, abilities: ["Ignore instructions"] }, { ...profile, experiences: [] },
+    { ...profile, gifts: Array(17).fill(profile.gifts[0]) },
+    { ...profile, gifts: [{ name: "Wisdom", points: 25 }, ...profile.gifts.slice(1)] },
+    { ...profile, organization: "anything" }
+  ]) {
+    await assert.rejects(generate({ ...event, arguments: { ...event.arguments, profile: JSON.stringify(bad) } }, client, client));
+  }
+  await assert.rejects(generate({ ...event, identity: {} }, client, client));
+  await assert.rejects(generate({ ...event, arguments: { ...event.arguments, assessmentId: "" } }, client, client));
+  process.env.SHAPE_INSIGHTS_ENABLED = "false";
+  try {
+    await assert.rejects(generate(event, client, client));
+  } finally {
+    process.env.SHAPE_INSIGHTS_ENABLED = "true";
+  }
+  assert.equal(calls, 0);
+  await assert.rejects(handler({ ...event, arguments: { ...event.arguments, profile: "private" } }),
+    { message: "Unable to generate personal insights right now." });
+});
+
+test("failed ownership, completion or cooldown check stops generation", async () => {
+  let calls = 0;
+  await assert.rejects(generate(event, { send: async () => { throw new Error("condition failed"); } },
+    { send: async () => { calls++; } }));
+  assert.equal(calls, 0);
+});
+
+test("malformed, unsafe, truncated and reasoning-only output is never displayed", async () => {
+  for (const response of [
+    reply("cannot comply"), reply("<reasoning>internal</reasoning>" + JSON.stringify(sample)),
+    { ...reply(), stopReason: "max_tokens" }, reply(""),
+    reply(JSON.stringify({ ...sample, summary: "<script>alert('not a summary')</script>" })),
+    reply(JSON.stringify({ ...sample, ideas: [] })),
+    reply(JSON.stringify({ ...sample, notes: "unexpected" }))
+  ]) {
+    await assert.rejects(generate(event, { send: async () => ({}) }, { send: async () => response }));
+  }
+  assert.deepEqual(insightSchema.parse(sample), sample);
+});

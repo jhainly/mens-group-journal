@@ -144,6 +144,7 @@ To start a new session, create new groups (members join with a new code), archiv
 
 ## Documentation
 
+- [Pending SHAPE insights release](docs/deploy-shape-insights.md) covers Bedrock access, privacy checks, production enablement and rollback.
 - [CHANGELOG.md](CHANGELOG.md): notable changes by date.
 - [docs/program-yaml-reference.md](docs/program-yaml-reference.md): YAML conventions, converter rules, and the import review checklist.
 - [docs/production-email-setup.md](docs/production-email-setup.md): current production email posture and guardrails.
