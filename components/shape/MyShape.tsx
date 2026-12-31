@@ -1,17 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { blankAnswers } from "@/lib/shape";
 import { openShapeStore, type ShapeStore, type Summary, type Attempt } from "@/lib/services/shapeStore";
 import { Profile } from "./Profile";
 import { Survey } from "./Survey";
 import styles from "./Shape.module.css";
 
-type Selection = { attempt: Attempt; revision?: string };
+type Selection = { attempt: Attempt; revision: string };
 
 export function MyShape() {
   const [store, setStore] = useState<ShapeStore>();
-  const [history, setHistory] = useState<Summary[]>([]);
+  const [assessment, setAssessment] = useState<Summary>();
   const [selected, setSelected] = useState<Selection>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -21,13 +20,13 @@ export function MyShape() {
     async function load() {
       try {
         const session = await openShapeStore();
-        const items = await session.list();
+        const item = await session.current();
         if (active) {
-          setHistory(items);
+          setAssessment(item);
           setStore(session);
         }
       } catch {
-        if (active) setError("We couldn’t open your private assessments. Check your connection or sign in again.");
+        if (active) setError("We couldn’t open your private assessment. Check your connection or sign in again.");
       } finally {
         if (active) setLoading(false);
       }
@@ -36,12 +35,17 @@ export function MyShape() {
     return () => { active = false; };
   }, []);
 
-  async function open(item: Summary) {
+  async function open() {
     if (!store) return;
     setError("");
     setLoading(true);
     try {
-      setSelected(await store.read(item.assessmentId));
+      const selection = assessment ? await store.read(assessment.assessmentId) : await store.start();
+      setSelected(selection);
+      if (selection.attempt.completedAt) {
+        const { assessmentId, completedAt } = selection.attempt;
+        setAssessment({ assessmentId, completedAt, updatedAt: completedAt, status: "completed", revision: selection.revision });
+      }
       window.scrollTo(0, 0);
     } catch {
       setError("We couldn’t open this assessment. Your saved work has not been changed. Try signing in again.");
@@ -51,48 +55,39 @@ export function MyShape() {
   }
 
   function close(saved?: Summary, result?: Attempt) {
-    if (saved) setHistory(items => [saved, ...items.filter(item => item.assessmentId !== saved.assessmentId)]);
-    setSelected(result ? { attempt: result, revision: saved?.revision } : undefined);
+    if (saved) setAssessment(saved);
+    setSelected(result && saved ? { attempt: result, revision: saved.revision } : undefined);
     window.scrollTo(0, 0);
   }
 
   function updateProfile(saved: Summary, attempt: Attempt) {
-    setHistory(items => items.map(item => item.assessmentId === saved.assessmentId ? saved : item));
+    setAssessment(saved);
     setSelected({ attempt, revision: saved.revision });
   }
 
-  const drafts = history.filter(item => item.status === "draft");
-  const completed = history.filter(item => item.status === "completed");
+  const completed = assessment?.status === "completed";
   const attempt = selected?.attempt;
   return <div className={styles.root}>
     {loading ? <p role="status">Opening My SHAPE…</p>
-      : attempt?.results && store && selected?.revision ? <Profile store={store} attempt={attempt}
+      : selected && attempt?.results && store ? <Profile store={store} attempt={attempt}
           revision={selected.revision} back={() => close()} onSaved={updateProfile} />
-      : attempt && store ? <Survey store={store} initial={attempt} revision={selected.revision} close={close} />
+      : selected && attempt && store ? <Survey store={store} initial={attempt} revision={selected.revision} close={close} />
       : <>
         <section className={styles.hero}>
           <span className="eyebrow">Personal assessment</span>
           <h1>My SHAPE</h1>
           <p>Discover how your gifts, interests and experiences can guide the way you serve.</p>
           <div className={styles.actions}>
-            {store && !drafts.length && <button className="button" onClick={() => {
-              setError("");
-              setSelected({ attempt: { answers: blankAnswers(), assessmentId: crypto.randomUUID(), page: 0 } });
-            }}>{completed.length ? "Retake assessment" : "Start assessment"}</button>}
-            {drafts.map(item => <button key={item.assessmentId} className="button" onClick={() => open(item)}>
-              Continue assessment{drafts.length > 1 ? " · " + new Date(item.updatedAt).toLocaleString() : ""}
-            </button>)}
-            {completed.length > 0 && <button className="button secondary" onClick={() => open(completed[0])}>View latest results</button>}
+            {store && <button className="button" onClick={open}>
+              {completed ? "View results" : assessment ? "Continue assessment" : "Start assessment"}
+            </button>}
           </div>
-          {drafts.length === 1 && <small>Draft saved {new Date(drafts[0].updatedAt).toLocaleString()}</small>}
+          {assessment && <small>{completed
+            ? "You can edit your answers and request a new AI summary from your results."
+            : "Draft saved " + new Date(assessment.updatedAt).toLocaleString()}</small>}
         </section>
         {error && <div role="alert">{error} <button className={styles.link} onClick={() => window.location.reload()}>Reload</button></div>}
-        {completed.length > 0 && <section className="stack">
-          <h2>Assessment history</h2>
-          {completed.map(item => <button className={styles.review} key={item.assessmentId} onClick={() => open(item)}>
-            {new Date(item.completedAt ?? item.updatedAt).toLocaleString()}<strong>View profile ›</strong>
-          </button>)}
-        </section>}
+
         <section className="panel stack">
           <h2>Five parts of your profile</h2>
           {[

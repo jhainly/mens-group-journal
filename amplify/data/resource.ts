@@ -306,6 +306,19 @@ const schema = a.schema({
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.function(shapeInsights)),
 
+  startShapeAssessment: a
+    .mutation()
+    .arguments({
+      encryptedPayload: a.string().required(),
+      revision: a.string().required()
+    })
+    .returns(a.boolean())
+    .authorization((allow) => [allow.authenticated()])
+    .handler([
+      a.handler.custom({ dataSource: a.ref("ShapeAssessment"), entry: "./check-shape.js" }),
+      a.handler.custom({ dataSource: a.ref("ShapeAssessment"), entry: "./start-shape.js" })
+    ]),
+
   ShapeAssessment: a
     .model({
       userId: a.id().required(),
@@ -318,7 +331,8 @@ const schema = a.schema({
       completedAt: a.datetime()
     })
     .identifier(["userId", "assessmentId"])
-    .authorization((allow) => [allow.ownerDefinedIn("userId").identityClaim("sub")]),
+    .disableOperations(["create", "delete", "subscriptions"])
+    .authorization((allow) => [allow.ownerDefinedIn("userId").identityClaim("sub").to(["read", "update"])]),
 
   EncryptedAnswer: a
     .model({

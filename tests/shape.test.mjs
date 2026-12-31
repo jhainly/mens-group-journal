@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { gifts, statements, abilities, people, causes } from "../data/shape.ts";
 import { blankAnswers, updatedAssessment, highlightedGifts, pages, progress, ready, score } from "../lib/shape.ts";
 import { encryptJournalAnswer, decryptJournalAnswer } from "../lib/encryption.ts";
@@ -104,4 +105,54 @@ test("private answers and scores round-trip in a single encrypted payload", asyn
   assert.ok(!JSON.stringify(payload).includes(answers.experiences[0]));
   assert.deepEqual(JSON.parse(await decryptJournalAnswer(payload, "test secret")), attempt);
   await assert.rejects(decryptJournalAnswer(payload, "different secret"));
+});
+
+// Run the AppSync functions with identity conversion so the requests can be
+// checked without a live table or access to any member data.
+async function shapeResolver(file) {
+  const source = await readFile(new URL("../amplify/data/" + file, import.meta.url), "utf8");
+  const stub = `const util = {
+    dynamodb: { toMapValues: value => value },
+    time: { nowISO8601: () => "2026-01-01T00:00:00.000Z" },
+    unauthorized: () => { throw Error("Unauthorized") },
+    error: message => { throw Error(message) }
+  };`;
+  const code = source.replace('import { util } from "@aws-appsync/utils";', stub);
+  return import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+}
+
+test("SHAPE checks for any existing draft or completed assessment, including legacy IDs", async () => {
+  const check = await shapeResolver("check-shape.js");
+  assert.throws(() => check.request({}), /Unauthorized/);
+  const lookup = check.request({ identity: { sub: "owner" }, args: { userId: "other" } });
+  assert.equal(lookup.operation, "Query");
+  assert.equal(lookup.consistentRead, true);
+  assert.equal(lookup.query.expression, "userId = :owner");
+  assert.deepEqual(lookup.query.expressionValues, { ":owner": "owner" });
+  assert.equal(lookup.limit, 1);
+  assert.equal(lookup.projection.expression, "assessmentId");
+  assert.throws(() => check.response({ error: { type: "unavailable" } }), /Unable to check/);
+  assert.throws(() => check.response({ result: { items: [{ assessmentId: crypto.randomUUID() }] } }), /already started/);
+  assert.equal(check.response({ result: { items: [] } }), true);
+});
+
+test("concurrent SHAPE starts require the same absent key and cannot select a different owner or ID", async () => {
+  const start = await shapeResolver("start-shape.js");
+  const owner = crypto.randomUUID();
+  const request = () => start.request({
+    identity: { sub: owner }, prev: { result: true },
+    args: { userId: "other", assessmentId: crypto.randomUUID(), revision: crypto.randomUUID(),
+      encryptedPayload: "encrypted", status: "completed" }
+  });
+  assert.throws(() => start.request({ prev: { result: true } }), /Unauthorized/);
+  assert.throws(() => start.request({ identity: { sub: owner }, prev: { result: false } }), /Unauthorized/);
+  const first = request();
+  assert.equal(first.operation, "PutItem");
+  assert.deepEqual(first.key, { userId: owner, assessmentId: owner });
+  assert.deepEqual(request().key, first.key);
+  assert.equal(first.attributeValues.status, "draft");
+  assert.equal(first.attributeValues.encryptedPayload, "encrypted");
+  assert.equal(first.condition.expression, "attribute_not_exists(userId)");
+  assert.throws(() => start.response({ error: { type: "ConditionalCheckFailedException" } }), /Unable to start/);
+  assert.equal(start.response({}), true);
 });

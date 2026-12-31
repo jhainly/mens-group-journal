@@ -7,7 +7,7 @@ import styles from "./Shape.module.css";
 type Props = {
   store: ShapeStore;
   initial: Attempt;
-  revision?: string;
+  revision: string;
   close: (saved: Summary, result?: Attempt) => void;
 };
 
@@ -142,7 +142,7 @@ export function Survey({ store, initial, revision, close }: Props) {
   const completed = pages.filter((item, i) => item.field !== "experiences" && progress(answers, i).complete).length;
   return <>
     <div className={styles.toolbar}>
-      <span role="status">{status === "saved" ? (lastRevision.current ? "Saved" : "New assessment")
+      <span role="status">{status === "saved" ? "Saved"
         : status === "saving" ? "Saving…" : "Not saved"}</span>
       <button className="button secondary" disabled={blocked} onClick={() => finish(false)}>Save &amp; exit</button>
       {status === "error" && <div role="alert">

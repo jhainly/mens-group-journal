@@ -9,7 +9,7 @@ import { decryptJournalAnswer, encryptJournalAnswer } from "@/lib/encryption";
 import { initializeJournalEncryptionSecretFromSub, getJournalEncryptionSecret } from "@/lib/journalKey";
 import { getJournalKeyEnvelope } from "@/lib/services/dataClient";
 import { insightInput, insightSchema, type Insight, type InsightInput } from "@/lib/shapeInsights";
-import { answersSchema, pages, score, updatedAssessment, version, type Answers, type Results } from "@/lib/shape";
+import { answersSchema, blankAnswers, pages, score, updatedAssessment, version, type Answers, type Results } from "@/lib/shape";
 
 export type Summary = {
   assessmentId: string;
@@ -61,7 +61,7 @@ export async function openShapeStore() {
     }
   }
 
-  async function list() {
+  async function current() {
     await checkSession();
     const history: Summary[] = [];
     let nextToken: string | null | undefined;
@@ -74,7 +74,9 @@ export async function openShapeStore() {
       history.push(...response.data);
       nextToken = response.nextToken;
     } while (nextToken);
-    return history.sort((a, b) => (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt));
+    // A completed profile takes precedence over a leftover draft from an older client.
+    return history.sort((a, b) => Number(b.status === "completed") - Number(a.status === "completed") ||
+      (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt)).at(0);
   }
 
   async function decryptInsights(assessmentId: string, ciphertext: string) {
@@ -172,8 +174,25 @@ export async function openShapeStore() {
     return { attempt, revision: data.revision };
   }
 
-  async function save(attempt: Attempt, previous: string | undefined): Promise<Summary> {
+  async function start() {
     await checkSession();
+    const attempt: Attempt = { assessmentId: userId, page: 0, answers: blankAnswers() };
+    const revision = crypto.randomUUID();
+    const encryptedPayload = JSON.stringify(await encryptJournalAnswer(JSON.stringify(attempt), secret!));
+    try {
+      const result = await client.mutations.startShapeAssessment({ encryptedPayload, revision }, { authMode: "userPool" });
+      if (result.data === true && !result.errors?.length) return { attempt, revision };
+    } catch {
+      // A different device may have started first, or the response was lost.
+    }
+    const existing = await current();
+    if (existing) return read(existing.assessmentId);
+    throw new Error("Unable to confirm start.");
+  }
+
+  async function save(attempt: Attempt, previous: string): Promise<Summary> {
+    await checkSession();
+    if (!previous) throw new SaveConflict();
     const { assessmentId, completedAt } = attempt;
     const encrypted = await encryptJournalAnswer(JSON.stringify(attempt), secret!);
     const revision = crypto.randomUUID();
@@ -182,17 +201,12 @@ export async function openShapeStore() {
       encryptedPayload: JSON.stringify(encrypted), status: completedAt ? "completed" : "draft"
     };
     try {
-      if (!previous) {
-        const result = await model.create(input);
-        if (result.data && !result.errors?.length) return result.data;
-      } else {
-        const result = await client.graphql<GraphQLQuery<{ updateShapeAssessment: Summary }>>({
-          query: update,
-          variables: { input, condition: { revision: { eq: previous }, status: { eq: "draft" } } },
-          authMode: "userPool"
-        });
-        if (result.data?.updateShapeAssessment && !result.errors?.length) return result.data.updateShapeAssessment;
-      }
+      const result = await client.graphql<GraphQLQuery<{ updateShapeAssessment: Summary }>>({
+        query: update,
+        variables: { input, condition: { revision: { eq: previous }, status: { eq: "draft" } } },
+        authMode: "userPool"
+      });
+      if (result.data?.updateShapeAssessment && !result.errors?.length) return result.data.updateShapeAssessment;
     } catch {
       // A response may have been lost after a successful write. Check before reporting failure.
     }
@@ -204,5 +218,5 @@ export async function openShapeStore() {
     throw new Error("Unable to confirm save.");
   }
 
-  return { list, read, save, edit, generateInsights, saveInsights };
+  return { current, start, read, save, edit, generateInsights, saveInsights };
 }
