@@ -113,6 +113,8 @@ Then open the HTTPS URL shown by Next.js.
 
 ### Members
 
+- [My SHAPE](docs/my-shape.md) at `/shape` lets members save encrypted assessment drafts and review their personal profiles across programs.
+
 - Create an account with email verification; new accounts are guided into the group join flow automatically.
 - Join a group using a server-verified group code.
 - Switch groups (and therefore programs, one per group) from the dashboard and leaderboard; archived groups are labeled and read-only.

@@ -9,6 +9,12 @@ date first.
 
 Entry types: `Added`, `Changed`, `Fixed`, `Removed`, `Content` (weekly program material), `Docs`.
 
+## 2026-12-30
+
+### Added
+
+- My SHAPE, a private five-part assessment with encrypted drafts, personal results and retake history.
+
 ## 2026-09-14
 
 ### Added

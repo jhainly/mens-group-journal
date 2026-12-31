@@ -18,12 +18,14 @@ const unauthenticatedItems: NavItem[] = [{ href: "/auth", label: "Login" }];
 
 const authenticatedMemberItems: NavItem[] = [
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/shape", label: "My SHAPE" },
   { href: "/leaderboard", label: "Leaderboard" },
   { href: "/account", label: "Account" }
 ];
 
 const authenticatedAdminItems: NavItem[] = [
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/shape", label: "My SHAPE" },
   { href: "/leaderboard", label: "Leaderboard" },
   { href: "/admin", label: "Admin" },
   { href: "/account", label: "Account" }

@@ -290,6 +290,19 @@ const schema = a.schema({
       allow.groups(["ADMINS"]).to(["read", "delete"])
     ]),
 
+  ShapeAssessment: a
+    .model({
+      userId: a.id().required(),
+      assessmentId: a.id().required(),
+      assessmentVersion: a.integer().required(),
+      revision: a.string().required(),
+      status: a.string().required(),
+      encryptedPayload: a.string().required(),
+      completedAt: a.datetime()
+    })
+    .identifier(["userId", "assessmentId"])
+    .authorization((allow) => [allow.ownerDefinedIn("userId").identityClaim("sub")]),
+
   EncryptedAnswer: a
     .model({
       answerId: a.id().required(),

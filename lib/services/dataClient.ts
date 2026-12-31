@@ -2250,7 +2250,7 @@ async function tryAutoRecoverJournalKey(client: DataClient, userId: string): Pro
   }
 }
 
-function getJournalKeyEnvelope(profile: unknown): JournalKeyEnvelope | null {
+export function getJournalKeyEnvelope(profile: unknown): JournalKeyEnvelope | null {
   if (!profile || typeof profile !== "object") {
     return null;
   }
