@@ -15,6 +15,10 @@ Entry types: `Added`, `Changed`, `Fixed`, `Removed`, `Content` (weekly program m
 
 - My SHAPE, a private five-part assessment with encrypted drafts, personal results and retake history.
 
+### Changed
+
+- My SHAPE now links back to all sections at the top of each page. Next moves forward and Submit finishes the assessment on the Experiences page.
+
 ## 2026-09-14
 
 ### Added

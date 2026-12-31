@@ -18,9 +18,9 @@ export function Survey({ store, initial, revision, close }: Props) {
   const [status, setStatus] = useState<Status>("saved");
   const [busy, setBusy] = useState(false);
   const [showMissing, setShowMissing] = useState(false);
-  const [editing, setEditing] = useState(false);
   const { page, answers } = attempt;
   const current = pages[page];
+  const lastPage = page === pages.length - 1;
   const summary = useRef<Summary>();
   const lastRevision = useRef(revision);
   const pending = useRef<Attempt>();
@@ -98,8 +98,7 @@ export function Survey({ store, initial, revision, close }: Props) {
     window.scrollTo(0, 0);
   }, [page]);
 
-  function go(target: number, edit = false) {
-    setEditing(edit);
+  function go(target: number) {
     setShowMissing(false);
     queue({ ...attempt, page: target });
     void flush();
@@ -111,7 +110,14 @@ export function Survey({ store, initial, revision, close }: Props) {
       heading.current?.focus();
       return;
     }
-    go(editing ? pages.length : page + 1);
+    if (!lastPage) {
+      go(page + 1);
+    } else if (!ready(answers)) {
+      go(pages.length);
+      setShowMissing(true);
+    } else {
+      void finish(true);
+    }
   }
 
   async function finish(submit: boolean) {
@@ -155,35 +161,42 @@ export function Survey({ store, initial, revision, close }: Props) {
     </div>
     <div>
       <div className="row">
-        <span className="eyebrow">{current?.section ?? "Review"} · {page + 1} / {pages.length + 1}</span>
-        {current && <strong>{progress(answers, page).label}</strong>}
+        {current ? <>
+          <button type="button" className={styles.link} disabled={blocked} onClick={() => go(pages.length)}>
+            <span aria-hidden="true">← </span>Back to all sections
+          </button>
+          <strong>{progress(answers, page).label}</strong>
+        </> : <strong>{completed} of {pages.length - 1} required pages complete</strong>}
       </div>
       <progress aria-label="Required pages completed" value={completed} max={pages.length - 1} />
     </div>
-    <h1 ref={heading} tabIndex={-1}>{current?.title ?? "Review your answers"}</h1>
+    <div>
+      {current && <span className="eyebrow">{current.section} · {page + 1} / {pages.length}</span>}
+      <h1 ref={heading} tabIndex={-1}>{current?.title ?? "All sections"}</h1>
+    </div>
     <fieldset className={styles.body} disabled={blocked}>
       {current ? <>
         {showMissing && !progress(answers, page).complete && <div role="alert">Answer every statement or make at least one selection to continue.</div>}
         <Questions key={page} answers={answers} page={page} change={change} />
-      </> : <>
-        <p>Choose any section to review or edit your answers. Submitting saves a private profile. You can take the assessment again later.</p>
-        {pages.map((item, i) => (
-          <button className={styles.review} key={i} onClick={() => go(i, true)}>
-            <span><small>{item.section}</small>{item.title}</span>
-            <strong>{progress(answers, i).label} ›</strong>
+        <div className="row">
+          <button className="button secondary" disabled={!page} onClick={() => go(page - 1)}>Previous</button>
+          <button className="button" onClick={next}>
+            {lastPage ? (busy ? "Saving…" : "Submit") : "Next"}
           </button>
-        ))}
-        {!ready(answers) && <p role="alert">Complete the remaining required pages to see your profile.</p>}
+        </div>
+      </> : <>
+        {showMissing && <p role="alert">Your assessment hasn’t been submitted. Complete the missing answers below, then submit from Experiences.</p>}
+        <p>Choose a section to continue or change your answers. Submit from the last section, Experiences.</p>
+        {pages.map((item, i) => {
+          const { complete, label } = progress(answers, i);
+          return (
+            <button className={styles.review} key={i} onClick={() => go(i)}>
+              <span><small>{item.section}{!complete && " · Incomplete"}</small>{item.title}</span>
+              <strong>{label} ›</strong>
+            </button>
+          );
+        })}
       </>}
-      <div className="row">
-        <button className="button secondary" disabled={!page} onClick={() => go(page - 1)}>Previous</button>
-        {current ? <button className="button" onClick={next}>
-          {editing || page === pages.length - 1 ? "Review answers" : "Next"}
-        </button> : <button className="button" disabled={!ready(answers)} onClick={() => finish(true)}>
-          {busy ? "Saving…" : "Submit & see results"}
-        </button>}
-      </div>
-      {current && !editing && <button className={styles.link} onClick={() => go(pages.length)}>View all sections</button>}
     </fieldset>
   </>;
 }
