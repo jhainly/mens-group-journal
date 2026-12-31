@@ -123,6 +123,28 @@ test("disabled, unauthenticated and untrusted input cannot reach storage or infe
     { message: "Unable to generate personal insights right now." });
 });
 
+test("refresh requires a matching revision and cooldown without sending the revision to Bedrock", async () => {
+  const expectedRevision = crypto.randomUUID();
+  const refresh = { ...event, arguments: { ...event.arguments, expectedRevision } };
+  const storage = { send: async ({ input }) => {
+    assert.match(input.ConditionExpression, /#revision = :previous/);
+    assert.match(input.ConditionExpression, /#status = :done/);
+    assert.match(input.ConditionExpression, /insightsRetryAfter <= :now/);
+    assert.doesNotMatch(input.UpdateExpression, /encryptedInsights/);
+    assert.equal(input.ExpressionAttributeValues[":previous"].S, expectedRevision);
+  } };
+  const model = { send: async ({ input }) => {
+    assert(!JSON.stringify(input).includes(expectedRevision));
+    return reply();
+  } };
+  await generate(refresh, storage, model);
+  let calls = 0;
+  const counter = { send: async () => { calls++; } };
+  await assert.rejects(generate({ ...event, arguments: { ...event.arguments, expectedRevision: "bad" } }, counter, counter));
+  await assert.rejects(generate(refresh, { send: async () => { throw new Error("stale"); } }, counter));
+  assert.equal(calls, 0);
+});
+
 test("failed ownership, completion or cooldown check stops generation", async () => {
   let calls = 0;
   await assert.rejects(generate(event, { send: async () => { throw new Error("condition failed"); } },

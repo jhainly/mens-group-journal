@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { blankAnswers, newAssessmentVersion, type Answers } from "@/lib/shape";
+import { blankAnswers } from "@/lib/shape";
 import { openShapeStore, type ShapeStore, type Summary, type Attempt } from "@/lib/services/shapeStore";
 import { Profile } from "./Profile";
 import { Survey } from "./Survey";
@@ -52,16 +52,13 @@ export function MyShape() {
 
   function close(saved?: Summary, result?: Attempt) {
     if (saved) setHistory(items => [saved, ...items.filter(item => item.assessmentId !== saved.assessmentId)]);
-    setSelected(result ? { attempt: result } : undefined);
+    setSelected(result ? { attempt: result, revision: saved?.revision } : undefined);
     window.scrollTo(0, 0);
   }
 
-  async function createVersion(answers: Answers) {
-    if (!store) throw new Error("Assessment unavailable.");
-    const version = newAssessmentVersion(answers);
-    const saved = await store.save(version, undefined);
-    close(saved, version);
-    return version;
+  function updateProfile(saved: Summary, attempt: Attempt) {
+    setHistory(items => items.map(item => item.assessmentId === saved.assessmentId ? saved : item));
+    setSelected({ attempt, revision: saved.revision });
   }
 
   const drafts = history.filter(item => item.status === "draft");
@@ -69,11 +66,8 @@ export function MyShape() {
   const attempt = selected?.attempt;
   return <div className={styles.root}>
     {loading ? <p role="status">Opening My SHAPE…</p>
-      : attempt?.results && store ? <Profile store={store} attempt={attempt} back={() => close()}
-          createVersion={createVersion}
-          onSaved={(id, insights) => setSelected(previous => previous?.attempt.assessmentId === id
-            ? { ...previous, attempt: { ...previous.attempt, insights, insightsUnavailable: false } }
-            : previous)} />
+      : attempt?.results && store && selected?.revision ? <Profile store={store} attempt={attempt}
+          revision={selected.revision} back={() => close()} onSaved={updateProfile} />
       : attempt && store ? <Survey store={store} initial={attempt} revision={selected.revision} close={close} />
       : <>
         <section className={styles.hero}>

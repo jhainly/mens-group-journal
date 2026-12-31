@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { gifts, statements, abilities, people, causes } from "../data/shape.ts";
-import { blankAnswers, newAssessmentVersion, highlightedGifts, pages, progress, ready, score } from "../lib/shape.ts";
+import { blankAnswers, updatedAssessment, highlightedGifts, pages, progress, ready, score } from "../lib/shape.ts";
 import { encryptJournalAnswer, decryptJournalAnswer } from "../lib/encryption.ts";
 
 function complete() {
@@ -76,29 +76,24 @@ test("zero counts as answered, reflections are optional, incomplete or invalid a
   }
 });
 
-test("editing creates an independent version with recalculated scores and no stale summary", () => {
-  const original = { ...newAssessmentVersion(complete()), insights: { summary: "Old summary" } };
+test("editing replaces answers in place and recalculates scores without copying a summary", () => {
+  const original = { assessmentId: crypto.randomUUID(), completedAt: "2026-12-01T00:00:00.000Z",
+    answers: complete(), page: pages.length, insights: { summary: "Old summary" } };
   const edits = structuredClone(original.answers);
   edits.gifts[0] = 3;
   edits.organization.fill(4);
   edits.experiences[0] = "Private edit";
-  const updated = newAssessmentVersion(edits);
-  assert.notEqual(updated.assessmentId, original.assessmentId);
+  const updated = updatedAssessment(original, edits);
+  assert.equal(updated.assessmentId, original.assessmentId);
+  assert.equal(updated.completedAt, original.completedAt);
+  assert.ok(updated.editedAt);
   assert.deepEqual(updated.results.ranked[0], { name: "Administration", points: 3 });
   assert.equal(updated.results.organizationLabel, "Structured");
   assert.equal(updated.answers.experiences[0], "Private edit");
   assert.equal(original.answers.gifts[0], 0);
-  assert.equal(original.results.organizationLabel, "Unstructured");
   assert.ok(!("insights" in updated));
-  assert.throws(() => newAssessmentVersion({ ...edits, people: [] }));
-});
-
-test("a fresh summary uses a separate assessment even when the answers are unchanged", () => {
-  const original = newAssessmentVersion(complete());
-  const copy = newAssessmentVersion(original.answers);
-  assert.notEqual(copy.assessmentId, original.assessmentId);
-  assert.deepEqual(copy.results, original.results);
-  assert.notEqual(copy.answers.gifts, original.answers.gifts);
+  assert.throws(() => updatedAssessment(original, { ...edits, people: [] }));
+  assert.throws(() => updatedAssessment({ ...original, completedAt: undefined }, edits));
 });
 
 test("private answers and scores round-trip in a single encrypted payload", async () => {

@@ -22,7 +22,7 @@ Return one valid JSON object. Use double quotes and escape embedded quotes. Incl
 
 type Request = {
   identity?: { sub?: string };
-  arguments?: { assessmentId?: string; profile?: string };
+  arguments?: { assessmentId?: string; profile?: string; expectedRevision?: string | null };
 };
 
 const unavailable = "Unable to generate personal insights right now.";
@@ -36,6 +36,10 @@ export async function generate(event: Request, storage: Pick<DynamoDBClient, "se
     throw new Error(unavailable);
   }
 
+  const previous = args.expectedRevision;
+  if (previous != null && !z.string().uuid().safeParse(previous).success) throw new Error(unavailable);
+  // Older clients can make a first request only. Refreshing requires the current revision.
+  const guard = previous ? "#revision = :previous" : "attribute_not_exists(encryptedInsights)";
   const profile = insightInput.parse(JSON.parse(args.profile));
   const highest = Math.max(...profile.gifts.map(gift => gift.points));
   const guidance = highest === 0
@@ -48,9 +52,10 @@ export async function generate(event: Request, storage: Pick<DynamoDBClient, "se
     TableName: table,
     Key: { userId: { S: owner }, assessmentId: { S: args.assessmentId! } },
     UpdateExpression: "SET insightsRetryAfter = :expires",
-    ConditionExpression: "#status = :done AND assessmentVersion = :version AND attribute_not_exists(encryptedInsights) AND (attribute_not_exists(insightsRetryAfter) OR insightsRetryAfter <= :now)",
-    ExpressionAttributeNames: { "#status": "status" },
+    ConditionExpression: `#status = :done AND assessmentVersion = :version AND ${guard} AND (attribute_not_exists(insightsRetryAfter) OR insightsRetryAfter <= :now)`,
+    ExpressionAttributeNames: { "#status": "status", ...(previous && { "#revision": "revision" }) },
     ExpressionAttributeValues: {
+      ...(previous && { ":previous": { S: previous } }),
       ":done": { S: "completed" }, ":version": { N: "1" },
       ":now": { N: String(now) }, ":expires": { N: String(now + 60000) }
     }

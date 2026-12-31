@@ -8,7 +8,7 @@ import styles from "./Shape.module.css";
 
 type Props = InsightActions & { attempt: Attempt; store: ShapeStore; back: () => void };
 
-export function Profile({ attempt, store, back, createVersion, onSaved }: Props) {
+export function Profile({ attempt, store, back, revision, onSaved }: Props) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const { answers, results, completedAt } = attempt;
@@ -17,8 +17,10 @@ export function Profile({ attempt, store, back, createVersion, onSaved }: Props)
     setEditing(false);
     window.scrollTo(0, 0);
   }} save={async updated => {
-    await createVersion(updated);
+    const change = await store.edit(attempt, updated, revision);
+    onSaved(change.saved, change.attempt);
     setEditing(false);
+    window.scrollTo(0, 0);
   }} />;
   const top = highlightedGifts(results);
   const notes = experiences.flatMap(([name], index) => {
@@ -45,8 +47,9 @@ export function Profile({ attempt, store, back, createVersion, onSaved }: Props)
       </div>
     </div>
     <h1>My SHAPE profile</h1>
+    {attempt.editedAt && <small>Answers updated {new Date(attempt.editedAt).toLocaleString()}</small>}
     <PersonalInsights attempt={attempt} results={results} store={store}
-      createVersion={createVersion} onSaved={onSaved} setBusy={setBusy} />
+      revision={revision} onSaved={onSaved} setBusy={setBusy} />
     <section className="panel stack">
       <h2>Spiritual gifts</h2>
       <p>Each gift draws on seven answers worth up to three points each. Use these results to explore ways to serve and ask people who know you what they see in you.</p>

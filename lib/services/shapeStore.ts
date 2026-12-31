@@ -9,7 +9,7 @@ import { decryptJournalAnswer, encryptJournalAnswer } from "@/lib/encryption";
 import { initializeJournalEncryptionSecretFromSub, getJournalEncryptionSecret } from "@/lib/journalKey";
 import { getJournalKeyEnvelope } from "@/lib/services/dataClient";
 import { insightInput, insightSchema, type Insight, type InsightInput } from "@/lib/shapeInsights";
-import { answersSchema, pages, score, version, type Answers, type Results } from "@/lib/shape";
+import { answersSchema, pages, score, updatedAssessment, version, type Answers, type Results } from "@/lib/shape";
 
 export type Summary = {
   assessmentId: string;
@@ -26,6 +26,8 @@ export type Attempt = {
   results?: Results;
   insights?: Insight;
   insightsUnavailable?: boolean;
+  insightsStale?: boolean;
+  editedAt?: string;
   completedAt?: string;
 };
 
@@ -75,42 +77,66 @@ export async function openShapeStore() {
     return history.sort((a, b) => (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt));
   }
 
-  async function decryptInsights(assessmentId: string, ciphertext: string): Promise<Insight> {
+  async function decryptInsights(assessmentId: string, ciphertext: string) {
     const json = await decryptJournalAnswer(JSON.parse(ciphertext), secret!);
     const value = JSON.parse(json);
     if (value.assessmentId !== assessmentId || value.version !== 1) throw new Error("Invalid summary.");
-    return insightSchema.parse(value.insights);
+    return { insights: insightSchema.parse(value.insights), revision: value.revision as string | undefined };
   }
 
-  async function generateInsights(assessmentId: string, input: InsightInput): Promise<Insight> {
+  async function generateInsights(assessmentId: string, input: InsightInput, expectedRevision: string): Promise<Insight> {
     await checkSession();
     const response = await client.mutations.generateShapeInsights({
-      assessmentId, profile: JSON.stringify(insightInput.parse(input))
+      assessmentId, expectedRevision, profile: JSON.stringify(insightInput.parse(input))
     }, { authMode: "userPool" });
     if (!response.data?.content || response.errors?.length) throw new Error("Summary unavailable.");
     return insightSchema.parse(JSON.parse(response.data.content));
   }
 
-  async function saveInsights(assessmentId: string, insights: Insight): Promise<Insight> {
+  // Editing answers and replacing a summary both advance the same revision. A late
+  // response from a different tab cannot overwrite either change.
+  async function updateCompleted(assessmentId: string, previous: string, revision: string,
+    change: { encryptedPayload: string } | { encryptedInsights: string }): Promise<Summary> {
     await checkSession();
-    const payload = { version: 1, assessmentId, insights: insightSchema.parse(insights) };
-    const encryptedInsights = JSON.stringify(await encryptJournalAnswer(JSON.stringify(payload), secret!));
+    if (!previous) throw new SaveConflict();
     try {
       const saved = await client.graphql<GraphQLQuery<{ updateShapeAssessment: Summary }>>({
         query: update,
         variables: {
-          input: { userId, assessmentId, encryptedInsights },
-          condition: { status: { eq: "completed" }, encryptedInsights: { attributeExists: false } }
+          input: { userId, assessmentId, revision, ...change },
+          condition: { status: { eq: "completed" }, revision: { eq: previous }, assessmentVersion: { eq: version } }
         },
         authMode: "userPool"
       });
-      if (saved.data?.updateShapeAssessment && !saved.errors?.length) return insights;
+      if (saved.data?.updateShapeAssessment && !saved.errors?.length) return saved.data.updateShapeAssessment;
     } catch {
-      // The first save may have succeeded even if the caller lost its response.
+      // A lost response can be distinguished from a conflict by the new revision.
     }
-    const result = await model.get({ userId, assessmentId }, { selectionSet: ["encryptedInsights"] });
-    if (!result.data?.encryptedInsights || result.errors?.length) throw new Error("Summary was not saved.");
-    return decryptInsights(assessmentId, result.data.encryptedInsights);
+    const { data, errors } = await model.get({ userId, assessmentId }, {
+      selectionSet: ["assessmentId", "revision", "status", "updatedAt", "completedAt"]
+    });
+    if (data && !errors?.length) {
+      if (data.revision === revision) return data;
+      if (data.revision !== previous) throw new SaveConflict();
+    }
+    throw new Error("Unable to confirm save.");
+  }
+
+  async function edit(original: Attempt, answers: Answers, previous: string) {
+    const updated = updatedAssessment(original, answers);
+    const encryptedPayload = JSON.stringify(await encryptJournalAnswer(JSON.stringify(updated), secret!));
+    const saved = await updateCompleted(updated.assessmentId, previous, crypto.randomUUID(), { encryptedPayload });
+    return { saved, attempt: {
+      ...updated, insights: original.insights, insightsUnavailable: original.insightsUnavailable,
+      insightsStale: Boolean(original.insights)
+    } };
+  }
+
+  async function saveInsights(assessmentId: string, insights: Insight, previous: string) {
+    const revision = crypto.randomUUID();
+    const payload = { version: 1, assessmentId, revision, insights: insightSchema.parse(insights) };
+    const encryptedInsights = JSON.stringify(await encryptJournalAnswer(JSON.stringify(payload), secret!));
+    return updateCompleted(assessmentId, previous, revision, { encryptedInsights });
   }
 
   async function read(assessmentId: string) {
@@ -129,10 +155,14 @@ export async function openShapeStore() {
       const results = score(answers);
       if (JSON.stringify(results) !== JSON.stringify(payload.results)) throw new Error("Invalid assessment results.");
       attempt.completedAt = payload.completedAt;
+      attempt.editedAt = payload.editedAt;
       attempt.results = results;
       if (data.encryptedInsights) {
         try {
-          attempt.insights = await decryptInsights(assessmentId, data.encryptedInsights);
+          const saved = await decryptInsights(assessmentId, data.encryptedInsights);
+          attempt.insights = saved.insights;
+          // Older summaries have no embedded revision. They predate all in-place edits.
+          attempt.insightsStale = saved.revision ? saved.revision !== data.revision : Boolean(attempt.editedAt);
         } catch {
           // The scored assessment remains usable even if the optional summary cannot be read.
           attempt.insightsUnavailable = true;
@@ -174,5 +204,5 @@ export async function openShapeStore() {
     throw new Error("Unable to confirm save.");
   }
 
-  return { list, read, save, generateInsights, saveInsights };
+  return { list, read, save, edit, generateInsights, saveInsights };
 }

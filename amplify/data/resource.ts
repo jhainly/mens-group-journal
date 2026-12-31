@@ -299,6 +299,7 @@ const schema = a.schema({
     .mutation()
     .arguments({
       assessmentId: a.id().required(),
+      expectedRevision: a.string(),
       profile: a.string().required()
     })
     .returns(a.ref("ShapeInsightResult"))

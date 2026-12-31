@@ -23,9 +23,9 @@ The UI batches edits for 450 ms and serializes writes. Updates use an AppSync co
 
 ## Editing a completed profile
 
-Edit answers opens all sections with the existing selections. Changes stay on the device until Save changes creates a completed version with recalculated scores and a fresh ID. Cancel discards local edits. The original version and any saved summary stay in history. No AI call occurs on save.
+Edit answers opens all sections with the existing selections. Save changes updates the same encrypted assessment, preserving its ID and original completion date. Cancel discards local changes. The previous summary is marked as based on earlier answers. Saving edits never calls AI.
 
-Request new AI summary opens the sharing preview for an existing summary. Confirmation creates another version using the same answers, then requests its summary. A failed generation can be retried on the new version. Each version still allows one encrypted summary.
+Request new AI summary opens the sharing preview for an existing summary. Confirmation requests a replacement on the same assessment. The prior summary stays saved until a validated replacement is encrypted and saved. Edits and summary saves both check the current revision and advance it to guard against stale tabs. Requests are limited to one per assessment per minute.
 
 ## Optional personal insights
 
@@ -33,7 +33,7 @@ A member can review the data before requesting a summary of a completed assessme
 
 If the model returns a JSON object with a syntax error and at least five seconds remain, the function can make one more paid request within the same 20-second window. Permission failures, schema rejections and truncated responses stop immediately.
 
-The browser encrypts the validated response with the existing journal helper. A conditional save writes only the new summary field and leaves the assessment payload intact. A failed save can be retried while the screen is open without regenerating. A failure to read the summary does not prevent viewing the original results.
+The browser encrypts the validated response with the existing journal helper. A conditional save updates the summary and revision while leaving the assessment payload intact. A failed save can be retried while the screen is open without regenerating. A failure to read the summary does not prevent viewing the original results.
 
 Follow [the pending release instructions](deploy-shape-insights.md) before enabling generation. The hosted result is a reflection aid, never a change to scoring.
 

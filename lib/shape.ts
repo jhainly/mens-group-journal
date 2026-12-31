@@ -87,15 +87,17 @@ export function score(input: Answers) {
 
 export type Results = ReturnType<typeof score>;
 
-// Copy only answers. A completed version has its own identity, scores and optional AI summary.
-export function newAssessmentVersion(input: Answers) {
+// Never copy a previous AI summary into the encrypted answers.
+export function updatedAssessment(original: { assessmentId: string; completedAt?: string; page: number }, input: Answers) {
+  if (!original.completedAt) throw new Error("Only completed assessments can be edited.");
   const answers = answersSchema.parse(input);
   return {
-    assessmentId: crypto.randomUUID(),
+    assessmentId: original.assessmentId,
+    completedAt: original.completedAt,
+    editedAt: new Date().toISOString(),
+    page: original.page,
     answers,
-    page: pages.length,
-    results: score(answers),
-    completedAt: new Date().toISOString()
+    results: score(answers)
   };
 }
 

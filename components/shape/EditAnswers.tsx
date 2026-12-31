@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { pages, progress, ready, type Answers } from "@/lib/shape";
+import { SaveConflict } from "@/lib/services/shapeStore";
 import { Questions } from "./Questions";
 import styles from "./Shape.module.css";
 
@@ -56,8 +57,10 @@ export function EditAnswers({ initial, cancel, save }: Props) {
     setError("");
     try {
       await save(answers);
-    } catch {
-      setError("We couldn’t save your changes. Check your connection and try again.");
+    } catch (error) {
+      setError(error instanceof SaveConflict
+        ? "This assessment changed elsewhere. Your edits were not saved. Cancel and reopen it to see the latest answers."
+        : "We couldn’t save your changes. Check your connection and try again.");
       setBusy(false);
     }
   }
@@ -77,7 +80,7 @@ export function EditAnswers({ initial, cancel, save }: Props) {
       {current && <span className="eyebrow">{current.section}</span>}
       <h1 ref={heading} tabIndex={-1}>{current?.title ?? "Edit answers"}</h1>
     </div>
-    {!current && <p>Choose a section to edit. Save changes to create a new version and update your scores. Your original answers and summary stay in history. You can request a new AI summary after saving.</p>}
+    {!current && <p>Choose a section to edit. Saving updates this assessment and recalculates your scores. You can request a new AI summary after saving.</p>}
     {!complete && <p role="alert">Complete all required answers before saving. Check All sections for incomplete answers.</p>}
     <fieldset className={styles.body} disabled={busy}>
       {current ? <>
